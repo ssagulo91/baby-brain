@@ -280,20 +280,27 @@
   /* Cerca e unisce. Restituisce { places, warnings } */
   async function search({ center, radius, cats, googleKey, now = new Date(), when = null, onStatus }) {
     const warnings = [];
+    let osmError = null, osmNote = null;
     const [osm, google] = await Promise.all([
       searchOsm(center, radius, cats, now, onStatus)
-        .then(r => { if (r.note) warnings.push(r.note); return r.places; })
-        .catch(e => {
-          warnings.push(`I server gratuiti di OpenStreetMap sono sovraccarichi (${e.message}). Riprova tra qualche minuto${googleKey ? '' : ', oppure aggiungi una chiave Google nelle impostazioni per avere una seconda fonte'}.`);
-          return [];
-        }),
+        .then(r => { osmNote = r.note; return r.places; })
+        .catch(e => { osmError = e; return []; }),
       googleKey ? searchGoogle(googleKey, center, radius, cats, now).catch(e => { warnings.push('Google Places: ' + e.message); return []; }) : Promise.resolve([])
     ]);
+    /* Se OpenStreetMap fallisce ma Google ha trovato posti, niente avviso: solo una nota discreta (info).
+       L'avviso resta quando non c'è alcun risultato da mostrare. */
+    let info = null;
+    if (osmError) {
+      if (google.length) info = 'Risultati solo da Google: OpenStreetMap non risponde, quindi fasciatoio e seggiolone non sono indicati.';
+      else warnings.push(`I server gratuiti di OpenStreetMap sono sovraccarichi (${osmError.message}). Riprova tra qualche minuto${googleKey ? '' : ', oppure aggiungi una chiave Google nelle impostazioni per avere una seconda fonte'}.`);
+    } else if (osmNote) {
+      if (google.length) info = osmNote; else warnings.push(osmNote);
+    }
     const places = applyTime(merge(google, osm), when || now, !when)
       .map(p => ({ ...p, dist: distance(center, p) }))
       .filter(p => p.dist <= radius * 1.05)
       .sort((a, b) => a.dist - b.dist);
-    return { places, warnings };
+    return { places, warnings, info };
   }
 
   /* Meteo delle prossime 6 ore (Open-Meteo, gratuito e senza chiave). Restituisce { tMin, tMax, rain } o null. */

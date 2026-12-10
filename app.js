@@ -176,6 +176,7 @@
     let head = state.warnings.map(w => `<div class="warn">${esc(w)}</div>`).join('');
     if (state.tab === 'res') {
       head += `<div class="summary">${out.length} posti entro ${km(prefs.radius)} da ${esc(state.label)}${state.when ? ` · orari per ${esc(whenLabel(state.when))}` : ''}${hiddenUnknown ? ` · ${hiddenUnknown} con orari sconosciuti nascosti` : ''}</div>`;
+      if (state.info) head += `<div class="info">${esc(state.info)}</div>`;
     } else {
       head += `<div class="summary">${out.length} preferiti${state.center ? ', ordinati per distanza dalla destinazione' : ''}</div>`;
     }
@@ -296,7 +297,7 @@
       onStatus: msg => { if (my === state.req) { state.status = msg; render(); } }
     });
     if (my !== state.req) return;
-    state.places = res.places; state.warnings = res.warnings; state.loading = false;
+    state.places = res.places; state.warnings = res.warnings; state.info = res.info; state.loading = false;
     render();
   }
 
