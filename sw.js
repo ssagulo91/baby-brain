@@ -1,6 +1,6 @@
 /* Service worker: tiene in cache l'app per aprirla subito anche con poca rete.
    Le ricerche (OpenStreetMap, Google) e le mappe passano sempre dalla rete. */
-const CACHE = 'baby-brain-v3';
+const CACHE = 'baby-brain-v4';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'data.js', 'hours.js', 'bag.js', 'manifest.webmanifest',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
   'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css', 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'];

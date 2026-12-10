@@ -112,6 +112,7 @@ button,input{font:inherit;color:inherit}
 .fav{width:44px;height:44px;border:0;background:none;cursor:pointer;display:grid;place-items:center;color:var(--muted)}
 .fav svg{width:24px;height:24px}
 .fav[aria-pressed=true]{color:var(--play)}
+.more{width:100%;margin:12px 0}
 .empty{text-align:center;padding:28px 18px;color:var(--muted)}
 .empty svg{width:140px;color:var(--line);margin-bottom:8px}
 .empty p{max-width:34ch;margin:0 auto}

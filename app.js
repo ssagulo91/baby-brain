@@ -10,7 +10,7 @@
   const bag = LS.get('bag', { items: Bag.DEFAULT_ITEMS, packed: {} });
   const saveBag = () => LS.set('bag', bag);
 
-  const state = { center: null, label: '', places: [], warnings: [], tab: 'res', sel: null, loading: false, req: 0, weather: null, bagPlace: null, bagEdit: false, when: null };
+  const state = { center: null, label: '', places: [], warnings: [], tab: 'res', sel: null, loading: false, req: 0, weather: null, bagPlace: null, bagEdit: false, when: null, status: '', limit: 150 };
   const $ = s => document.querySelector(s);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const isApple = /iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent) && 'ontouchend' in document;
@@ -167,7 +167,7 @@
     $('#nRes').textContent = state.places.length ? `(${state.places.length})` : '';
     const list = $('#list');
     if (state.loading && state.tab !== 'bag') {
-      list.innerHTML = '<div class="loading"><span class="dot"></span><span class="dot"></span><span class="dot"></span>Cerco nei dintorni…</div>';
+      list.innerHTML = `<div class="loading"><span class="dot"></span><span class="dot"></span><span class="dot"></span>${esc(state.status || 'Cerco nei dintorni…')}</div>`;
       return;
     }
     if (state.tab === 'bag') { list.innerHTML = bagHtml(); drawMarkers(state.center ? state.places.filter(p => prefs.cats.includes(p.cat)) : []); return; }
@@ -180,11 +180,15 @@
       head += `<div class="summary">${out.length} preferiti${state.center ? ', ordinati per distanza dalla destinazione' : ''}</div>`;
     }
     let body;
-    if (out.length) body = out.map(cardHtml).join('');
+    const shown = out.slice(0, state.limit);
+    if (out.length) {
+      body = shown.map(cardHtml).join('');
+      if (out.length > shown.length) body += `<button type="button" class="btn ghost more" data-more>Mostra altri ${Math.min(150, out.length - shown.length)} (ne restano ${out.length - shown.length})</button>`;
+    }
     else if (state.tab === 'fav') body = '<div class="empty"><p><strong>Nessun preferito.</strong> Tocca la stella accanto a un posto per ritrovarlo qui, anche senza rifare la ricerca.</p></div>';
     else body = `<div class="empty"><p><strong>Nessun posto con questi filtri.</strong> Prova ad allargare il raggio o a togliere un filtro${prefs.changing ? ': il fasciatoio è segnalato di rado' : ''}.</p></div>`;
     list.innerHTML = head + body;
-    drawMarkers(out);
+    drawMarkers(shown);
   }
 
   function drawMarkers(list) {
@@ -285,10 +289,11 @@
   async function runSearch() {
     if (!state.center) return;
     const my = ++state.req;
-    state.loading = true; if (state.tab === 'fav') state.tab = 'res'; syncTabs(); render();
+    state.loading = true; state.status = ''; state.limit = 150; if (state.tab === 'fav') state.tab = 'res'; syncTabs(); render();
     const res = await Data.search({
       center: state.center, radius: prefs.radius, cats: ['food', 'bar', 'play'],
-      googleKey: LS.get('gkey', ''), when: state.when
+      googleKey: LS.get('gkey', ''), when: state.when,
+      onStatus: msg => { if (my === state.req) { state.status = msg; render(); } }
     });
     if (my !== state.req) return;
     state.places = res.places; state.warnings = res.warnings; state.loading = false;
@@ -392,7 +397,7 @@
   });
   $('#filters').addEventListener('click', e => {
     const b = e.target.closest('.chip'); if (!b) return;
-    prefs[b.dataset.f] = !prefs[b.dataset.f]; savePrefs(); syncControls(); render();
+    prefs[b.dataset.f] = !prefs[b.dataset.f]; state.limit = 150; savePrefs(); syncControls(); render();
   });
   $('#tabRes').addEventListener('click', () => { state.tab = 'res'; syncTabs(); render(); });
   $('#tabFav').addEventListener('click', () => { state.tab = 'fav'; syncTabs(); render(); });
@@ -428,6 +433,7 @@
   $('#list').addEventListener('click', e => {
     const f = e.target.closest('[data-fav]');
     if (f) { e.stopPropagation(); toggleFav(f.dataset.fav); render(); return; }
+    if (e.target.closest('[data-more]')) { state.limit += 150; render(); return; }
     const c = e.target.closest('.card'); if (c) select(c.dataset.id, { open: true, pan: true });
   });
   $('#list').addEventListener('keydown', e => {

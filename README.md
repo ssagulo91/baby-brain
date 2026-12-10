@@ -86,7 +86,7 @@ verificali sulla pagina prezzi di Google Maps Platform prima di attivare la fatt
   Google non ha un campo dedicato. Per questo ci sono le note personali. Se aggiungi il dato su OpenStreetMap
   (link "Correggi su OpenStreetMap" nella scheda), lo vedranno tutti, app compresa.
 - **Google**: al massimo 20 risultati per categoria, ordinati per popolarità.
-- **Overpass** (server gratuito di OpenStreetMap) a volte è sovraccarico: l'app prova un secondo server e, se fallisce, mostra un avviso.
+- **Overpass** (i server gratuiti di OpenStreetMap) è spesso sovraccarico la sera: l'app prova fino a 4 volte su server diversi, per al massimo 100 secondi, e ricorda le ultime 4 ricerche per 12 ore. Se tutto fallisce, mostra i risultati salvati in precedenza o un avviso. Con la chiave Google hai comunque una seconda fonte.
 - **Orari OSM**: vengono interpretati i formati comuni; quelli stagionali o complessi appaiono come testo e non contano per "Aperto ora".
 - Le mappe usano i server di OpenStreetMap, adatti a un uso personale, non a un'app con migliaia di utenti.
 - Note, preferiti e borsa vivono nel browser del telefono: cambiando telefono o cancellando i dati del browser si perdono.

@@ -1,6 +1,16 @@
 /* Ricerca dei luoghi: OpenStreetMap (sempre) + Google Places (se c'è una chiave). */
 (function (root) {
-  const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+  /* Server pubblici di OpenStreetMap, provati a turno. Il principale è più affidabile, gli altri fanno da riserva. */
+  const OVERPASS = [
+    'https://overpass-api.de/api/interpreter',
+    'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+    'https://overpass-api.de/api/interpreter',
+    'https://overpass.private.coffee/api/interpreter'
+  ];
+  const RETRY_WAIT = [0, 2000, 5000, 9000];   // attese prima di ogni tentativo
+  const OSM_TIMEOUT = 50000;                   // per tentativo
+  const OSM_BUDGET = 100000;                   // tempo massimo complessivo
+  const CACHE_KEY = 'bb.osmcache', CACHE_TTL = 12 * 3600e3, CACHE_MAX = 4;
   const NOMINATIM = 'https://nominatim.openstreetmap.org/search';
   const GOOGLE = 'https://places.googleapis.com/v1/places:searchNearby';
 
@@ -23,21 +33,25 @@
     return 2 * R * Math.asin(Math.sqrt(h));
   }
 
+  /* Ricerca a riquadro (bbox): molto più leggera per i server del raggio circolare.
+     I posti fuori dal cerchio vengono scartati dopo, in base alla distanza. */
+  function bbox(c, radius) {
+    const dLat = radius / 111320, dLon = radius / (111320 * Math.cos(c.lat * Math.PI / 180));
+    return [c.lat - dLat, c.lon - dLon, c.lat + dLat, c.lon + dLon].map(x => x.toFixed(5)).join(',');
+  }
   function overpassQuery(c, radius, cats) {
-    const at = `(around:${Math.round(radius)},${c.lat.toFixed(6)},${c.lon.toFixed(6)})`;
-    const pub = '["access"!~"^(private|no)$"]';
     const q = [];
-    if (cats.includes('food')) q.push(`nwr${at}["amenity"~"^(restaurant|fast_food)$"]${pub};`);
-    if (cats.includes('bar')) {
-      q.push(`nwr${at}["amenity"~"^(cafe|bar|ice_cream|pub)$"]${pub};`);
-      q.push(`nwr${at}["amenity"="toilets"]["changing_table"="yes"]${pub};`);
-    }
+    const am = [];
+    if (cats.includes('food')) am.push('restaurant', 'fast_food');
+    if (cats.includes('bar')) am.push('cafe', 'bar', 'ice_cream', 'pub');
+    if (am.length) q.push(`nwr["amenity"~"^(${am.join('|')})$"];`);
+    if (cats.includes('bar')) q.push('nwr["amenity"="toilets"]["changing_table"="yes"];');
     if (cats.includes('play')) {
-      q.push(`nwr${at}["leisure"~"^(playground|trampoline_park|indoor_play)$"]${pub};`);
-      q.push(`nwr${at}["tourism"="theme_park"];`);
-      q.push(`nwr${at}["attraction"~"^(carousel|amusement_ride)$"];`);
+      q.push('nwr["leisure"~"^(playground|trampoline_park|indoor_play)$"];');
+      q.push('nwr["tourism"="theme_park"];');
+      q.push('nwr["attraction"~"^(carousel|amusement_ride)$"];');
     }
-    return `[out:json][timeout:25];(${q.join('')});out center tags 800;`;
+    return `[out:json][timeout:45][bbox:${bbox(c, radius)}];(${q.join('')});out center tags;`;
   }
 
   function osmKind(t) {
@@ -61,6 +75,7 @@
 
   function fromOsm(el, now) {
     const t = el.tags || {};
+    if (/^(private|no)$/.test(t.access || '')) return null;
     const k = osmKind(t);
     if (!k) return null;
     const lat = el.lat ?? el.center?.lat, lon = el.lon ?? el.center?.lon;
@@ -171,16 +186,75 @@
     } finally { clearTimeout(t); }
   }
 
-  async function searchOsm(center, radius, cats, now) {
-    const body = 'data=' + encodeURIComponent(overpassQuery(center, radius, cats));
-    let last;
-    for (const url of OVERPASS) {
-      try {
-        const j = await fetchJson(url, { method: 'POST', body, headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
-        return (j.elements || []).map(e => fromOsm(e, now)).filter(Boolean);
-      } catch (e) { last = e; }
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+  /* Un tentativo su un server: errore "ripetibile" se il server è occupato o risponde con qualcosa che non è JSON. */
+  async function overpassOnce(url, body, ms) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), ms);
+    let r, text;
+    try {
+      r = await fetch(url, { method: 'POST', body, headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: ctrl.signal });
+      text = await r.text();
+    } catch (e) {
+      const err = new Error(e.name === 'AbortError' ? 'il server non ha risposto in tempo' : 'connessione non riuscita');
+      err.retry = true; throw err;
+    } finally { clearTimeout(timer); }
+    let j = null;
+    try { j = JSON.parse(text); } catch (e) { /* pagina d'errore HTML/XML o testo */ }
+    if (!r.ok || !j) {
+      const err = new Error(r.status === 429 || r.status >= 500 ? `server occupato (${r.status})` : `risposta non valida (${r.status})`);
+      err.retry = r.status !== 400; throw err;
     }
-    throw last;
+    if (j.remark && /runtime error|timed out|out of memory/i.test(j.remark) && !(j.elements || []).length) {
+      const err = new Error('il server ha interrotto la ricerca'); err.retry = true; throw err;
+    }
+    return j.elements || [];
+  }
+
+  /* Memoria delle ultime ricerche: stessa zona e stesso raggio non pesano di nuovo sui server. */
+  const cacheId = (c, radius, cats) => `${c.lat.toFixed(3)},${c.lon.toFixed(3)},${radius},${cats.slice().sort().join('')}`;
+  function cacheRead() { try { return JSON.parse(localStorage.getItem(CACHE_KEY)) || []; } catch (e) { return []; } }
+  function cacheGet(id) { return cacheRead().find(x => x.id === id) || null; }
+  function cachePut(id, els) {
+    const slim = els.map(e => ({ type: e.type, id: e.id, lat: e.lat ?? e.center?.lat, lon: e.lon ?? e.center?.lon, tags: e.tags }));
+    let list = [{ id, t: Date.now(), els: slim }, ...cacheRead().filter(x => x.id !== id)].slice(0, CACHE_MAX);
+    while (list.length) {
+      try { localStorage.setItem(CACHE_KEY, JSON.stringify(list)); return; } catch (e) { list = list.slice(0, -1); }
+    }
+  }
+
+  async function searchOsm(center, radius, cats, now, onStatus = () => {}) {
+    const id = cacheId(center, radius, cats);
+    const cached = cacheGet(id);
+    if (cached && Date.now() - cached.t < CACHE_TTL) {
+      return { places: cached.els.map(e => fromOsm(e, now)).filter(Boolean), note: null };
+    }
+    const body = 'data=' + encodeURIComponent(overpassQuery(center, radius, cats));
+    const start = Date.now();
+    let last;
+    for (let i = 0; i < OVERPASS.length; i++) {
+      if (RETRY_WAIT[i]) {
+        if (Date.now() - start + RETRY_WAIT[i] > OSM_BUDGET) break;
+        onStatus(`OpenStreetMap è molto richiesto in questo momento. Riprovo (tentativo ${i + 1} di ${OVERPASS.length})…`);
+        await sleep(RETRY_WAIT[i]);
+      }
+      const left = OSM_BUDGET - (Date.now() - start);
+      if (left < 5000) break;
+      try {
+        const els = await overpassOnce(OVERPASS[i], body, Math.min(OSM_TIMEOUT, left));
+        cachePut(id, els);
+        return { places: els.map(e => fromOsm(e, now)).filter(Boolean), note: null };
+      } catch (e) {
+        last = e;
+        if (!e.retry) break;
+      }
+    }
+    if (cached) {
+      const h = Math.round((Date.now() - cached.t) / 3600e3);
+      return { places: cached.els.map(e => fromOsm(e, now)).filter(Boolean), note: `OpenStreetMap non risponde: mostro i risultati salvati ${h < 24 ? h + ' ore' : Math.round(h / 24) + ' giorni'} fa.` };
+    }
+    throw last || new Error('nessun server disponibile');
   }
 
   async function searchGoogle(key, center, radius, cats, now) {
@@ -204,10 +278,15 @@
   }
 
   /* Cerca e unisce. Restituisce { places, warnings } */
-  async function search({ center, radius, cats, googleKey, now = new Date(), when = null }) {
+  async function search({ center, radius, cats, googleKey, now = new Date(), when = null, onStatus }) {
     const warnings = [];
     const [osm, google] = await Promise.all([
-      searchOsm(center, radius, cats, now).catch(e => { warnings.push('OpenStreetMap non risponde (' + e.message + '). Riprova tra qualche secondo.'); return []; }),
+      searchOsm(center, radius, cats, now, onStatus)
+        .then(r => { if (r.note) warnings.push(r.note); return r.places; })
+        .catch(e => {
+          warnings.push(`I server gratuiti di OpenStreetMap sono sovraccarichi (${e.message}). Riprova tra qualche minuto${googleKey ? '' : ', oppure aggiungi una chiave Google nelle impostazioni per avere una seconda fonte'}.`);
+          return [];
+        }),
       googleKey ? searchGoogle(googleKey, center, radius, cats, now).catch(e => { warnings.push('Google Places: ' + e.message); return []; }) : Promise.resolve([])
     ]);
     const places = applyTime(merge(google, osm), when || now, !when)
