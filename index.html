@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Baby Brain</title>
+<meta name="description" content="Ristoranti, bar con fasciatoio, parchi giochi e la borsa da preparare per uscire con i bambini.">
+<meta name="theme-color" content="#1b2b36">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Baby Brain">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Fredoka:wght@500;600&display=swap">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <header class="top">
+      <svg class="logo" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="#f2a900"/><path d="M24 10c-6.6 0-12 5.1-12 11.5C12 30 24 39 24 39s12-9 12-17.5C36 15.1 30.6 10 24 10z" fill="#1b2b36"/><circle cx="24" cy="21.5" r="5" fill="#fff"/></svg>
+      <h1>Baby Brain</h1>
+      <button class="icon-btn" id="btnSettings" aria-label="Impostazioni">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+      </button>
+    </header>
+
+    <section class="controls">
+      <form id="searchForm" class="search" autocomplete="off">
+        <label for="q" class="sr">Destinazione</label>
+        <input id="q" name="q" type="search" placeholder="Dove andate? Città o indirizzo" enterkeyhint="search">
+        <button type="submit" class="btn primary">Cerca</button>
+      </form>
+      <div id="suggest" class="suggest" hidden></div>
+      <button type="button" id="btnGps" class="btn ghost gps">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="currentColor"/><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 1v3M12 20v3M1 12h3M20 12h3" stroke="currentColor" stroke-width="2"/></svg>
+        Usa la mia posizione
+      </button>
+
+      <div class="row" role="group" aria-label="Raggio di ricerca">
+        <span class="row-label">Raggio</span>
+        <div class="seg" id="radius">
+          <button type="button" data-r="1000">1 km</button>
+          <button type="button" data-r="2000" aria-pressed="true">2 km</button>
+          <button type="button" data-r="3000">3 km</button>
+          <button type="button" data-r="5000">5 km</button>
+        </div>
+      </div>
+
+      <div class="row when" role="group" aria-label="Quando uscite">
+        <span class="row-label">Quando</span>
+        <div class="seg">
+          <button type="button" id="whenNow" aria-pressed="true">Adesso</button>
+          <button type="button" id="whenLater" aria-pressed="false">Più tardi</button>
+        </div>
+        <label for="whenInput" class="sr">Data e ora di uscita</label>
+        <input type="datetime-local" id="whenInput" hidden>
+      </div>
+
+      <div class="chips" id="cats" role="group" aria-label="Cosa cerchi">
+        <button type="button" class="chip cat-food" data-cat="food" aria-pressed="true"><i></i>Ristoranti</button>
+        <button type="button" class="chip cat-bar" data-cat="bar" aria-pressed="true"><i></i>Bar e merende</button>
+        <button type="button" class="chip cat-play" data-cat="play" aria-pressed="true"><i></i>Giochi</button>
+      </div>
+      <div class="chips" id="filters" role="group" aria-label="Filtri">
+        <button type="button" class="chip flt" data-f="open" aria-pressed="false">Aperto ora</button>
+        <button type="button" class="chip flt" data-f="changing" aria-pressed="false">Con fasciatoio</button>
+      </div>
+    </section>
+
+    <nav class="tabs" role="tablist">
+      <button role="tab" id="tabRes" aria-selected="true">Risultati <span id="nRes"></span></button>
+      <button role="tab" id="tabFav" aria-selected="false">Preferiti <span id="nFav"></span></button>
+      <button role="tab" id="tabBag" aria-selected="false">Borsa</button>
+    </nav>
+
+    <section class="list" id="list" aria-live="polite">
+      <div class="empty">
+        <svg viewBox="0 0 120 80" aria-hidden="true"><path d="M8 70h104" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M30 70V30l15-14 15 14v40" fill="none" stroke="currentColor" stroke-width="3"/><path d="M60 46h28l10 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><circle cx="92" cy="22" r="8" fill="#f2a900"/></svg>
+        <p><strong>Scrivi dove state andando</strong> oppure usa la tua posizione: troverai ristoranti, bar e giochi nel raggio scelto.</p>
+      </div>
+    </section>
+  </aside>
+
+  <main class="mapwrap">
+    <div id="map" aria-label="Mappa dei risultati"></div>
+  </main>
+</div>
+
+<dialog id="detail" class="sheet">
+  <div id="detailBody"></div>
+</dialog>
+
+<dialog id="settings" class="sheet">
+  <form method="dialog" id="settingsForm">
+    <h2>Impostazioni</h2>
+    <label for="gkey">Chiave API Google Places <span class="opt">(facoltativa)</span></label>
+    <input id="gkey" type="text" spellcheck="false" autocomplete="off" placeholder="AIza…">
+    <p class="hint">Senza chiave l'app usa solo OpenStreetMap, gratis. Con la chiave aggiunge i locali di Google, con orari e recensioni più completi. Ogni ricerca fa una chiamata per categoria. La chiave resta solo su questo dispositivo.</p>
+    <div class="actions">
+      <button type="button" class="btn ghost danger" id="btnWipe">Cancella preferiti e note</button>
+      <button type="submit" class="btn primary" value="save">Salva</button>
+    </div>
+    <p class="credits">Dati © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">contributori OpenStreetMap</a>. Se trovi un fasciatoio, puoi aggiungerlo anche su OpenStreetMap: lo vedranno tutti.</p>
+  </form>
+</dialog>
+
+<div id="toast" class="toast" role="status" hidden></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="hours.js"></script>
+<script src="data.js"></script>
+<script src="bag.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
